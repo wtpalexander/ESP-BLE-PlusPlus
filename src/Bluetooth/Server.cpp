@@ -4,47 +4,54 @@ using namespace Bluetooth;
 bool Server::isEnabled = false;
 esp_gatt_if_t BLE::GATTinterface = 0;
 const char* Server::Name = "None";
-static uint8_t adv_service_uuid128[] = 
-{
-    0xfb, 0x34, 0x9b, 0x5f, 0x80, 0x00, 0x00, 0x80, 
-    0x00, 0x10, 0x00, 0x00, 0xFF, 0x00, 0x00, 0x00,
-};
+// The 31-byte advertising packet carries the flags (3 bytes), one 128-bit
+// service UUID (18) and the connection interval range (6), so scanners can
+// filter on the service. The name goes in the scan response (2 + name length,
+// so up to 29 characters). Putting both in the advertising packet overflowed it.
+static uint8_t adv_service_uuid128[ESP_UUID_LEN_128] = {0};
 
 esp_ble_adv_data_t Server::AdvertisingData = {
     .set_scan_rsp = false,
-    .include_name = true,
+    .include_name = false,
     .include_txpower = false,
-    .min_interval = 0x0006, 
-    .max_interval = 0x0010, 
+    .min_interval = 0x0006,
+    .max_interval = 0x0010,
     .appearance = 0x00,
-    .manufacturer_len = 0, 
+    .manufacturer_len = 0,
     .p_manufacturer_data =  NULL,
     .service_data_len = 0,
     .p_service_data = NULL,
-    .service_uuid_len = sizeof(adv_service_uuid128),
-    .p_service_uuid = adv_service_uuid128,
+    .service_uuid_len = 0, // set by setAdvertisedService()
+    .p_service_uuid = NULL,
     .flag = (ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT),
 };
 
 esp_ble_adv_data_t Server::ScanResponceData = {
     .set_scan_rsp = true,
     .include_name = true,
-    .include_txpower = true,
-    .min_interval = 0x0006,
-    .max_interval = 0x0010,
+    .include_txpower = false,
+    .min_interval = 0,
+    .max_interval = 0,
     .appearance = 0x00,
-    .manufacturer_len = 0, 
+    .manufacturer_len = 0,
     .p_manufacturer_data =  NULL,
     .service_data_len = 0,
     .p_service_data = NULL,
-    .service_uuid_len = sizeof(adv_service_uuid128),
-    .p_service_uuid = adv_service_uuid128,
-    .flag = (ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT),
+    .service_uuid_len = 0,
+    .p_service_uuid = NULL,
+    .flag = 0,
 };
 
+void Server::setAdvertisedService(const uint8_t UUID[ESP_UUID_LEN_128])
+{
+    memcpy(adv_service_uuid128, UUID, ESP_UUID_LEN_128);
+    AdvertisingData.service_uuid_len = ESP_UUID_LEN_128;
+    AdvertisingData.p_service_uuid = adv_service_uuid128;
+}
+
 esp_ble_adv_params_t Server::AdvertisingParameters = {
-    .adv_int_min        = 0x20,
-    .adv_int_max        = 0x40,
+    .adv_int_min        = 0xA0,  // 100ms (units of 0.625ms); was 20-40ms
+    .adv_int_max        = 0x140, // 200ms, still connects in well under a second
     .adv_type           = ADV_TYPE_IND,
     .own_addr_type      = BLE_ADDR_TYPE_PUBLIC,
     //.peer_addr            =
@@ -121,7 +128,9 @@ inline void Server::ServicesInit()
 inline void Server::ConnectionInit()
 {
     MainEvents[ESP_GATTS_CONNECT_EVT] = [](esp_ble_gatts_cb_param_t* param) {
-        static esp_ble_conn_update_params_t fastestParameters{ {0}, 0x06, 0x10, 0, 400 };
+        // 30-50ms connection interval (units of 1.25ms), 4s timeout. Was 7.5-20ms,
+        // which costs a lot more current for no benefit at 5 readings a second.
+        static esp_ble_conn_update_params_t fastestParameters{ {0}, 0x18, 0x28, 0, 400 };
 
         memcpy(fastestParameters.bda, param->connect.remote_bda, ESP_BD_ADDR_LEN);
         esp_ble_gap_update_conn_params(&fastestParameters);

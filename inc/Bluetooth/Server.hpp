@@ -44,6 +44,10 @@ namespace Bluetooth
         void Set(esp_gatts_cb_event_t event, GATTScallback* call) { GATTSUserCallbacks[event] = call; }
         void Set(esp_gap_ble_cb_event_t event, GAPcallback* call) { GAPcalls[event] = call; }
 
+        /// Advertise this 128-bit service UUID (little-endian bytes) so scanners
+        /// can find the device by service. Call before Enable().
+        static void setAdvertisedService(const uint8_t UUID[ESP_UUID_LEN_128]);
+
         static bool Status() { return isEnabled; }
         static void Enable();
         static void Disable();

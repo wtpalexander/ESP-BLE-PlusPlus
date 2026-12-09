@@ -17,6 +17,7 @@ namespace Bluetooth
     protected:
         esp_bt_uuid_t UUID;
         uint16_t Handler;
+
     public:
         GATTinstance(const uint32_t ID)
         {
@@ -28,17 +29,17 @@ namespace Bluetooth
             UUID.len = ESP_UUID_LEN_128;
             memcpy(&UUID.uuid, ID, UUID.len);
         }
-        
-        #if defined BLE_SERVICES_PRINTF || defined BLE_CHARACTERISTICS_PRINTF
+
+#if defined BLE_SERVICES_PRINTF || defined BLE_CHARACTERISTICS_PRINTF
         void ConsoleInfoOut()
         {
             printf("UUID: ");
-            for(uint8_t i = 0; i < UUID.len; ++i)
+            for (uint8_t i = 0; i < UUID.len; ++i)
                 printf("%02X", UUID.uuid.uuid128[i]);
             printf(", Handler: %d\n", this->Handler);
         }
-        #endif
-        
+#endif
+
         uint16_t getHandler() { return Handler; }
         void setHandler(uint16_t Handler) { this->Handler = Handler; }
     };

@@ -5,17 +5,21 @@ bool Server::isEnabled = false;
 esp_gatt_if_t BLE::GATTinterface = 0;
 const char* Server::Name = "None";
 // The 31-byte advertising packet carries the flags (3 bytes), one 128-bit
-// service UUID (18) and the connection interval range (6), so scanners can
-// filter on the service. The name goes in the scan response (2 + name length,
-// so up to 29 characters). Putting both in the advertising packet overflowed it.
+// service UUID (18), so scanners can filter on the service, and up to 8 bytes
+// of manufacturer data (2 + 8 = 10), so a scanner can tell gauges apart
+// without connecting. The connection interval range (6) was dropped to make
+// room: it's only a hint, and the interval is set again on connect. The name
+// goes in the scan response (2 + name length, so up to 29 characters).
 static uint8_t adv_service_uuid128[ESP_UUID_LEN_128] = {0};
+static uint8_t adv_manufacturer_data[8] = {0};
+static bool isConnected = false;
 
 esp_ble_adv_data_t Server::AdvertisingData = {
     .set_scan_rsp = false,
     .include_name = false,
     .include_txpower = false,
-    .min_interval = 0x0006,
-    .max_interval = 0x0010,
+    .min_interval = 0, // no interval range: see above
+    .max_interval = 0,
     .appearance = 0x00,
     .manufacturer_len = 0,
     .p_manufacturer_data =  NULL,
@@ -49,6 +53,21 @@ void Server::setAdvertisedService(const uint8_t UUID[ESP_UUID_LEN_128])
     AdvertisingData.p_service_uuid = adv_service_uuid128;
 }
 
+void Server::setManufacturerData(const uint8_t* data, uint8_t length)
+{
+    if (length > sizeof(adv_manufacturer_data))
+        length = sizeof(adv_manufacturer_data);
+    if (AdvertisingData.manufacturer_len == length && memcmp(adv_manufacturer_data, data, length) == 0)
+        return;
+    memcpy(adv_manufacturer_data, data, length);
+    AdvertisingData.manufacturer_len = length;
+    AdvertisingData.p_manufacturer_data = adv_manufacturer_data;
+    // While connected the gauge isn't advertising: the new data goes out on
+    // disconnect. Otherwise push it now (advertising restarts once it's set).
+    if (isEnabled && GATTinterface != 0 && !isConnected)
+        esp_ble_gap_config_adv_data(&AdvertisingData);
+}
+
 esp_ble_adv_params_t Server::AdvertisingParameters = {
     .adv_int_min        = 0xA0,  // 100ms (units of 0.625ms); was 20-40ms
     .adv_int_max        = 0x140, // 200ms, still connects in well under a second
@@ -76,7 +95,7 @@ void Server::HandleGAPevents(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_
     {
     case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
     case ESP_GAP_BLE_SCAN_RSP_DATA_SET_COMPLETE_EVT:
-        if(isEnabled)
+        if(isEnabled && !isConnected)
             esp_ble_gap_start_advertising(&AdvertisingParameters);
         break;
     default:
@@ -128,6 +147,7 @@ inline void Server::ServicesInit()
 inline void Server::ConnectionInit()
 {
     MainEvents[ESP_GATTS_CONNECT_EVT] = [](esp_ble_gatts_cb_param_t* param) {
+        isConnected = true;
         // 30-50ms connection interval (units of 1.25ms), 4s timeout. Was 7.5-20ms,
         // which costs a lot more current for no benefit at 5 readings a second.
         static esp_ble_conn_update_params_t fastestParameters{ {0}, 0x18, 0x28, 0, 400 };
@@ -141,7 +161,10 @@ inline void Server::ConnectionInit()
     };
 
     MainEvents[ESP_GATTS_DISCONNECT_EVT] = [](esp_ble_gatts_cb_param_t* param) {
-        esp_ble_gap_start_advertising(&AdvertisingParameters);
+        isConnected = false;
+        // Re-send the advertising data (it may have changed while connected);
+        // advertising restarts when that completes.
+        esp_ble_gap_config_adv_data(&AdvertisingData);
     };
 }
 

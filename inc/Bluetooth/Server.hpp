@@ -48,6 +48,11 @@ namespace Bluetooth
         /// can find the device by service. Call before Enable().
         static void setAdvertisedService(const uint8_t UUID[ESP_UUID_LEN_128]);
 
+        /// Manufacturer-specific data in the advertising packet (company ID
+        /// first, at most 8 bytes in all). Safe to call at any time: while
+        /// connected it's sent once the client disconnects.
+        static void setManufacturerData(const uint8_t* data, uint8_t length);
+
         static bool Status() { return isEnabled; }
         static void Enable();
         static void Disable();

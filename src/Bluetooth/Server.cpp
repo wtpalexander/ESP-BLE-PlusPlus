@@ -179,7 +179,9 @@ inline void Server::RequestsInit()
     };
 
     MainEvents[ESP_GATTS_WRITE_EVT] = [](esp_ble_gatts_cb_param_t* param) {
-        esp_ble_gatts_send_response(GATTinterface, param->write.conn_id, param->write.trans_id, ESP_GATT_OK, NULL);
+        // Writes without response (need_rsp false) must not be answered.
+        if(param->write.need_rsp)
+            esp_ble_gatts_send_response(GATTinterface, param->write.conn_id, param->write.trans_id, ESP_GATT_OK, NULL);
         auto result = Chars.find(param->write.handle);
         if(result != Chars.end())
             result->second.callWriteCallback(param);
